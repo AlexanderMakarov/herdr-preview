@@ -223,3 +223,17 @@ fn does_not_join_command_duration_onto_extensionless_binary() {
     );
     assert!(!raws.iter().any(|r| r.contains("4.4s")), "{raws:?}");
 }
+
+#[test]
+fn strips_trailing_sentence_punctuation_and_wrappers_together() {
+    for (line, expected) in [
+        ("Approve docs/spec.md?", "docs/spec.md"),
+        ("Approve `docs/spec.md`?", "docs/spec.md"),
+        ("Done with docs/spec.md!", "docs/spec.md"),
+        ("See (docs/spec.md)?!", "docs/spec.md"),
+        ("Updated docs/spec.md:", "docs/spec.md"),
+    ] {
+        let raws: Vec<String> = find_candidates(line).into_iter().map(|s| s.raw).collect();
+        assert_eq!(raws, vec![expected.to_owned()], "line: {line}");
+    }
+}
