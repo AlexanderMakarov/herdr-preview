@@ -364,7 +364,7 @@ fn trim_wrappers(line: &str, (mut start, mut end): (usize, usize)) -> (usize, us
             .expect("non-empty slice");
         if matches!(
             character,
-            '"' | '\'' | '`' | ')' | ']' | '}' | '>' | ',' | ';' | '.' | '|'
+            '"' | '\'' | '`' | ')' | ']' | '}' | '>' | ',' | ';' | '.' | '|' | '?' | '!' | ':'
         ) {
             end -= character.len_utf8();
         } else {
