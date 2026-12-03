@@ -36,4 +36,6 @@ On the author machine the plugin is **`herdr plugin link`’d** to this repo. **
 
 Equivalent: `cargo build --release` from repo root, then `herdr plugin link` with the repo’s absolute path. Run `herdr server reload-config` only when `~/.config/herdr/config.toml` changed, not for normal code edits. Confirm with `herdr plugin list` (source `local:` → this tree).
 
+**Keep this checkout on `main`.** Herdr runs `./target/release/herdr-preview` straight from this folder, so a build made while another branch is checked out stays live after switching back and silently reverts merged fixes. Do branch work in a separate git worktree. A feature is not done until its PR is merged into `main`, `main` is pulled in this checkout, and `./scripts/reinstall-local.sh` has rebuilt and relinked the plugin.
+
 The author reloads the plugin by running `./scripts/reinstall-local.sh` locally (agents may run it too, but only that refreshes the binary on the author’s running Herdr session — already-open overlay panes still need a new preview invocation).
