@@ -1041,7 +1041,11 @@ fn map_browse_to_hint(key: Option<crate::browse::BrowseKey>) -> Option<HintKey> 
         BrowseKey::Up | BrowseKey::MouseWheelUp => Some(HintKey::ScrollUp { lines: 1 }),
         BrowseKey::Down | BrowseKey::MouseWheelDown => Some(HintKey::ScrollDown { lines: 1 }),
         BrowseKey::Char(c) => c.is_ascii().then_some(HintKey::Byte(c as u8)),
-        BrowseKey::Enter | BrowseKey::Left | BrowseKey::Right | BrowseKey::MouseClick { .. } => {
+        BrowseKey::Enter
+        | BrowseKey::Backspace
+        | BrowseKey::Left
+        | BrowseKey::Right
+        | BrowseKey::MouseClick { .. } => {
             None
         }
     }

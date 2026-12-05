@@ -280,3 +280,12 @@ fn manifest_declares_browse_pane() {
     assert!(manifest.contains("id = \"browse\""));
     assert!(!manifest.contains("[[link_handlers]]"));
 }
+
+#[test]
+fn parse_backspace_and_utf8_chars() {
+    assert_eq!(parse_browse_input(&[0x7f]), Some(BrowseKey::Backspace));
+    assert_eq!(parse_browse_input(&[0x08]), Some(BrowseKey::Backspace));
+    assert_eq!(parse_browse_input("ж".as_bytes()), Some(BrowseKey::Char('ж')));
+    assert_eq!(parse_browse_input("é".as_bytes()), Some(BrowseKey::Char('é')));
+    assert_eq!(parse_browse_input(&[0x01]), None);
+}

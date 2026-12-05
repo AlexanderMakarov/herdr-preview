@@ -241,6 +241,7 @@ fn list_rows(path: &Path) -> io::Result<Vec<BrowseRow>> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BrowseKey {
     Char(char),
+    Backspace,
     Enter,
     Esc,
     Up,
@@ -311,7 +312,7 @@ pub fn map_browse_key(key: BrowseKey) -> Option<BrowseCommand> {
         }
         BrowseKey::MouseWheelUp => Some(BrowseCommand::ScrollUp),
         BrowseKey::MouseWheelDown => Some(BrowseCommand::ScrollDown),
-        BrowseKey::MouseClick { .. } | BrowseKey::Char(_) => None,
+        BrowseKey::MouseClick { .. } | BrowseKey::Char(_) | BrowseKey::Backspace => None,
     }
 }
 
@@ -335,6 +336,7 @@ pub fn click_command(
 pub fn parse_browse_input(prefix: &[u8]) -> Option<BrowseKey> {
     match prefix {
         [b'\r'] | [b'\n'] => Some(BrowseKey::Enter),
+        [0x7f] | [0x08] => Some(BrowseKey::Backspace),
         [ESC] => Some(BrowseKey::Esc),
         [ESC, b'[', b'A', ..] => Some(BrowseKey::Up),
         [ESC, b'[', b'B', ..] => Some(BrowseKey::Down),
@@ -344,8 +346,14 @@ pub fn parse_browse_input(prefix: &[u8]) -> Option<BrowseKey> {
             let end = prefix.iter().position(|&b| b == b'M' || b == b'm')?;
             parse_sgr_mouse(&prefix[3..=end])
         }
-        [byte] if byte.is_ascii_graphic() || *byte == b' ' => Some(BrowseKey::Char(*byte as char)),
-        _ => None,
+        [ESC, ..] => None,
+        bytes => {
+            let mut chars = std::str::from_utf8(bytes).ok()?.chars();
+            match (chars.next(), chars.next()) {
+                (Some(c), None) if !c.is_control() => Some(BrowseKey::Char(c)),
+                _ => None,
+            }
+        }
     }
 }
 
@@ -359,7 +367,17 @@ fn first_input_len(input: &[u8]) -> Option<usize> {
             .map(|i| 2 + i + 1),
         [ESC] => Some(1),
         [ESC, ..] => Some(1),
-        _ => Some(1),
+        [lead, ..] => {
+            // UTF-8 lead byte tells how many bytes the character has; wait
+            // for the rest if a read split it.
+            let len = match lead {
+                0xC0..=0xDF => 2,
+                0xE0..=0xEF => 3,
+                0xF0..=0xF7 => 4,
+                _ => 1,
+            };
+            (input.len() >= len).then_some(len)
+        }
     }
 }
 
@@ -647,5 +665,13 @@ mod tests {
         paint_browse(&mut out, &state, 6, 40).unwrap();
         let out = String::from_utf8(out).unwrap();
         assert!(out.ends_with(ANSI_HOME), "frame must end with cursor home");
+    }
+
+    #[test]
+    fn first_input_len_waits_for_whole_utf8_char() {
+        assert_eq!(first_input_len(&[0xd0]), None);
+        assert_eq!(first_input_len("жa".as_bytes()), Some(2));
+        assert_eq!(first_input_len("€".as_bytes()), Some(3));
+        assert_eq!(first_input_len(&[0xff]), Some(1));
     }
 }
