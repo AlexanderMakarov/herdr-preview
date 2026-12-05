@@ -3,6 +3,8 @@ use std::io::{self, Read, Write};
 use std::os::fd::AsRawFd;
 use std::path::{Path, PathBuf};
 
+use crate::config::BrowseKeys;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BrowseRow {
     Parent { path: PathBuf },
@@ -18,6 +20,12 @@ pub struct BrowseState {
     pub selected: usize,
     pub scroll: usize,
     pub notice: Option<String>,
+    /// Key scheme; decides how letters are mapped.
+    pub mode: BrowseKeys,
+    /// Typed text in `jump` mode; empty when not searching.
+    pub query: String,
+    /// The current `query` matched no row.
+    pub no_match: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -30,6 +38,12 @@ pub enum BrowseCommand {
     ScrollUp,
     ScrollDown,
     SelectIndex(usize),
+    /// Jump mode: append a character to the query and jump.
+    TypeChar(char),
+    /// Jump mode: drop the last query character and jump.
+    Backspace,
+    /// Jump mode: forget the query (Esc while searching).
+    ClearQuery,
     Dismiss,
 }
 
@@ -65,6 +79,9 @@ impl BrowseState {
                 selected: 0,
                 scroll: 0,
                 notice: None,
+                mode: BrowseKeys::default(),
+                query: String::new(),
+                no_match: false,
             },
             Err(_) => Self {
                 cwd: cwd.clone(),
@@ -72,13 +89,36 @@ impl BrowseState {
                 selected: 0,
                 scroll: 0,
                 notice: Some("cannot read directory".into()),
+                mode: BrowseKeys::default(),
+                query: String::new(),
+                no_match: false,
             },
         }
     }
 
+    pub fn with_mode(mut self, mode: BrowseKeys) -> Self {
+        self.mode = mode;
+        self
+    }
+
     pub fn apply(&mut self, cmd: BrowseCommand, visible_rows: usize) -> BrowseOutcome {
         let visible_rows = visible_rows.max(1);
+        if matches!(
+            cmd,
+            BrowseCommand::GoParent
+                | BrowseCommand::EnterDir
+                | BrowseCommand::SelectIndex(_)
+                | BrowseCommand::ClearQuery
+        ) {
+            self.clear_query();
+        }
         match cmd {
+            BrowseCommand::MoveUp if self.cycle_match(false, visible_rows) => {
+                BrowseOutcome::Continue
+            }
+            BrowseCommand::MoveDown if self.cycle_match(true, visible_rows) => {
+                BrowseOutcome::Continue
+            }
             BrowseCommand::MoveUp => {
                 if self.selected > 0 {
                     self.selected -= 1;
@@ -142,8 +182,66 @@ impl BrowseState {
                 }
                 BrowseOutcome::Continue
             }
+            BrowseCommand::TypeChar(c) => {
+                // A fresh search starts at the top; refining one starts at
+                // the current row so a row reached with ↑/↓ is kept.
+                let from = if self.query.is_empty() {
+                    0
+                } else {
+                    self.selected
+                };
+                self.query.push(c);
+                self.jump(from, visible_rows);
+                BrowseOutcome::Continue
+            }
+            BrowseCommand::Backspace => {
+                self.query.pop();
+                self.jump(self.selected, visible_rows);
+                BrowseOutcome::Continue
+            }
+            BrowseCommand::ClearQuery => BrowseOutcome::Continue,
             BrowseCommand::Dismiss => BrowseOutcome::Dismiss,
         }
+    }
+
+    fn clear_query(&mut self) {
+        self.query.clear();
+        self.no_match = false;
+    }
+
+    /// Select the first match at or after `from` (wrapping); keep the
+    /// selection when nothing matches. An empty query is not a search.
+    fn jump(&mut self, from: usize, visible_rows: usize) {
+        let matches = jump_matches(&self.rows, &self.query);
+        self.no_match = !self.query.is_empty() && matches.is_empty();
+        if let Some(&index) = matches.iter().find(|&&i| i >= from).or(matches.first()) {
+            self.selected = index;
+            self.ensure_visible(visible_rows);
+        }
+    }
+
+    /// ↑/↓ while searching: step to the previous/next match, wrapping.
+    /// Returns false when there is no search to step through.
+    fn cycle_match(&mut self, forward: bool, visible_rows: usize) -> bool {
+        let matches = jump_matches(&self.rows, &self.query);
+        let next = if forward {
+            matches
+                .iter()
+                .find(|&&i| i > self.selected)
+                .or(matches.first())
+        } else {
+            matches
+                .iter()
+                .rev()
+                .find(|&&i| i < self.selected)
+                .or(matches.last())
+        };
+        let Some(&index) = next else {
+            return false;
+        };
+        self.selected = index;
+        self.ensure_visible(visible_rows);
+        true
     }
 
     fn ensure_visible(&mut self, visible_rows: usize) {
@@ -167,10 +265,55 @@ impl BrowseState {
                 self.selected = 0;
                 self.scroll = 0;
                 self.notice = None;
+                self.clear_query();
             }
             Err(_) => self.notice = Some("cannot read directory".into()),
         }
     }
+}
+
+/// Row indices `query` matches, in list order: names starting with it, or
+/// — when none does — names containing it. Empty when nothing matches.
+///
+/// Matches the bare entry name (`docs`, not `docs/`); `..` and the
+/// `(empty)` placeholder never match. Case-insensitive.
+pub fn jump_matches(rows: &[BrowseRow], query: &str) -> Vec<usize> {
+    if query.is_empty() {
+        return Vec::new();
+    }
+    let query = query.to_lowercase();
+    let names: Vec<(usize, String)> = rows
+        .iter()
+        .enumerate()
+        .filter_map(|(i, row)| match row {
+            BrowseRow::Dir { name, .. } | BrowseRow::File { name, .. } => {
+                Some((i, name.to_lowercase()))
+            }
+            BrowseRow::Parent { .. } | BrowseRow::EmptyPlaceholder => None,
+        })
+        .collect();
+    let pick = |test: fn(&str, &str) -> bool| -> Vec<usize> {
+        names
+            .iter()
+            .filter(|(_, name)| test(name, &query))
+            .map(|(i, _)| *i)
+            .collect()
+    };
+    let prefix = pick(|name, q| name.starts_with(q));
+    if prefix.is_empty() {
+        pick(|name, q| name.contains(q))
+    } else {
+        prefix
+    }
+}
+
+/// Longest leading part of `query` (in chars) that still matches a row.
+fn matching_prefix_chars(rows: &[BrowseRow], query: &str) -> usize {
+    let chars: Vec<char> = query.chars().collect();
+    (0..=chars.len())
+        .rev()
+        .find(|&n| n == 0 || !jump_matches(rows, &chars[..n].iter().collect::<String>()).is_empty())
+        .unwrap_or(0)
 }
 
 fn fallback_rows(path: &Path) -> Vec<BrowseRow> {
@@ -265,8 +408,11 @@ const ANSI_MOUSE_ON: &str = "\x1b[?1000h\x1b[?1006h";
 const ANSI_MOUSE_OFF: &str = "\x1b[?1000l\x1b[?1006l";
 const DIM: &str = "\x1b[2;90m";
 const RESET: &str = "\x1b[0m";
+const RED: &str = "\x1b[31m";
 const REV: &str = "\x1b[7m";
-const LEGEND: &str = "browse · j/k move · enter open · h parent · l enter · q cancel";
+const LEGEND_VIM: &str = "browse · j/k move · enter open · h parent · l enter · q cancel";
+const LEGEND_JUMP: &str =
+    "browse · type to jump · ↑↓ move · ←→ parent/enter · enter open · esc cancel";
 
 pub fn render_browse(state: &BrowseState, rows: u16, cols: u16) -> String {
     let rows = rows.max(2) as usize;
@@ -295,24 +441,37 @@ pub fn render_browse(state: &BrowseState, rows: u16, cols: u16) -> String {
         lines.push(line);
     }
 
-    let footer = state.notice.as_deref().unwrap_or(LEGEND);
-    lines.push(truncate_chars(footer, cols));
+    lines.push(render_footer(state, cols));
     lines.join("\n")
 }
 
-pub fn map_browse_key(key: BrowseKey) -> Option<BrowseCommand> {
+pub fn map_browse_key(key: BrowseKey, mode: BrowseKeys, has_query: bool) -> Option<BrowseCommand> {
     match key {
-        BrowseKey::Char('k') | BrowseKey::Up => Some(BrowseCommand::MoveUp),
-        BrowseKey::Char('j') | BrowseKey::Down => Some(BrowseCommand::MoveDown),
-        BrowseKey::Char('h') | BrowseKey::Left => Some(BrowseCommand::GoParent),
-        BrowseKey::Char('l') | BrowseKey::Right => Some(BrowseCommand::EnterDir),
+        BrowseKey::Up => Some(BrowseCommand::MoveUp),
+        BrowseKey::Down => Some(BrowseCommand::MoveDown),
+        BrowseKey::Left => Some(BrowseCommand::GoParent),
+        BrowseKey::Right => Some(BrowseCommand::EnterDir),
         BrowseKey::Enter => Some(BrowseCommand::Activate),
-        BrowseKey::Char('q') | BrowseKey::Char('Q') | BrowseKey::Esc => {
-            Some(BrowseCommand::Dismiss)
-        }
         BrowseKey::MouseWheelUp => Some(BrowseCommand::ScrollUp),
         BrowseKey::MouseWheelDown => Some(BrowseCommand::ScrollDown),
-        BrowseKey::MouseClick { .. } | BrowseKey::Char(_) | BrowseKey::Backspace => None,
+        BrowseKey::MouseClick { .. } => None,
+        BrowseKey::Esc if has_query => Some(BrowseCommand::ClearQuery),
+        BrowseKey::Esc => Some(BrowseCommand::Dismiss),
+        BrowseKey::Char(c) => match mode {
+            BrowseKeys::Jump => Some(BrowseCommand::TypeChar(c)),
+            BrowseKeys::Vim => match c {
+                'k' => Some(BrowseCommand::MoveUp),
+                'j' => Some(BrowseCommand::MoveDown),
+                'h' => Some(BrowseCommand::GoParent),
+                'l' => Some(BrowseCommand::EnterDir),
+                'q' | 'Q' => Some(BrowseCommand::Dismiss),
+                _ => None,
+            },
+        },
+        BrowseKey::Backspace => match mode {
+            BrowseKeys::Jump => Some(BrowseCommand::Backspace),
+            BrowseKeys::Vim => None,
+        },
     }
 }
 
@@ -479,7 +638,7 @@ fn browse_pick(state: &mut BrowseState) -> io::Result<BrowseOutcome> {
                     BrowseOutcome::Continue
                 }
             }
-            other => match map_browse_key(other) {
+            other => match map_browse_key(other, state.mode, !state.query.is_empty()) {
                 Some(cmd) => state.apply(cmd, visible_rows),
                 None => BrowseOutcome::Continue,
             },
@@ -507,6 +666,40 @@ fn paint_browse(out: &mut impl Write, state: &BrowseState, rows: u16, cols: u16)
     // cursor row visible, so a cursor on the footer would scroll the list up.
     write!(out, "{ANSI_HOME}")?;
     out.flush()
+}
+
+fn render_footer(state: &BrowseState, cols: usize) -> String {
+    match (&state.notice, state.mode) {
+        (Some(notice), _) => truncate_chars(notice, cols),
+        (None, BrowseKeys::Vim) => truncate_chars(LEGEND_VIM, cols),
+        (None, BrowseKeys::Jump) if state.query.is_empty() => truncate_chars(LEGEND_JUMP, cols),
+        (None, BrowseKeys::Jump) if state.no_match => {
+            // Red footer; the characters that broke the match are reversed
+            // so the user sees what to Backspace over.
+            let good = matching_prefix_chars(&state.rows, &state.query);
+            let ok: String = state.query.chars().take(good).collect();
+            let bad: String = state.query.chars().skip(good).collect();
+            let segments = [
+                ("", format!("jump: {ok}")),
+                (REV, bad),
+                ("", " · no match, Backspace to fix".to_string()),
+            ];
+            let mut out = String::from(RED);
+            let mut budget = cols;
+            for (style, text) in segments {
+                let text = truncate_chars(&text, budget);
+                budget -= text.chars().count();
+                if style.is_empty() {
+                    out.push_str(&text);
+                } else if !text.is_empty() {
+                    out.push_str(&format!("{style}{text}{RESET}{RED}"));
+                }
+            }
+            out.push_str(RESET);
+            out
+        }
+        (None, BrowseKeys::Jump) => truncate_chars(&format!("jump: {}", state.query), cols),
+    }
 }
 
 fn truncate_chars(text: &str, cols: usize) -> String {
