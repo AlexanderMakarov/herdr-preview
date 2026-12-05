@@ -522,6 +522,14 @@ fn render_no_match_footer_respects_width() {
     assert!(visible.chars().count() <= 12, "{visible:?}");
 }
 
+#[test]
+fn notice_clears_on_next_key() {
+    let mut state = BrowseState::open(&jump_fixture("notice-clear"));
+    state.notice = Some("config: unknown browse_keys \"x\", using jump".into());
+    state.apply(BrowseCommand::MoveDown, 10);
+    assert_eq!(state.notice, None);
+}
+
 fn strip_ansi(s: &str) -> String {
     let mut out = String::new();
     let mut chars = s.chars();

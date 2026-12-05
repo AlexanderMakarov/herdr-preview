@@ -103,6 +103,9 @@ impl BrowseState {
 
     pub fn apply(&mut self, cmd: BrowseCommand, visible_rows: usize) -> BrowseOutcome {
         let visible_rows = visible_rows.max(1);
+        // Notices (config problems, unreadable folder) show until the next
+        // key; a failed folder change below sets a fresh one.
+        self.notice = None;
         if matches!(
             cmd,
             BrowseCommand::GoParent
@@ -579,7 +582,11 @@ pub fn run_browse_overlay() -> Result<(), io::Error> {
     })?;
     let origin = std::env::var("HERDR_PREVIEW_BROWSE_ORIGIN").ok();
 
-    let mut state = BrowseState::open(Path::new(&start));
+    let (config, config_notice) = crate::config::load_config();
+    let mut state = BrowseState::open(Path::new(&start)).with_mode(config.browse_keys);
+    if state.notice.is_none() {
+        state.notice = config_notice;
+    }
     match browse_pick(&mut state)? {
         BrowseOutcome::OpenFile { path } => {
             crate::hint::open_preview_file(&path, Path::new(&origin_cwd), origin.as_deref())
