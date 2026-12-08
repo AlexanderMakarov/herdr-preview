@@ -9,7 +9,7 @@
 
 - Never add Herdr `[[link_handlers]]` / git-host-token handlers that hijack Ctrl+click (learned from quicklook + `gh pr view` / Projects-classic GraphQL stderr in the terminal).
 - Prefer **herdr-file-viewer** OPEN; fallback **`less`** overlay if FV missing.
-- Hint scan = bounded **`recent`** pane tail (`herdr pane read --source recent --lines N`, default 200, max 1000 via `HERDR_PREVIEW_HINT_LINES`), not full scrollback; Linux+macOS MVP.
+- Hint scan = bounded **`recent`** pane tail (`herdr pane read --source recent --lines N`, default 200, max 1000 via `hint_lines` in the plugin's `config.toml`), not full scrollback; Linux+macOS MVP.
 - README top stays problem-first; quicklook credit stays at bottom.
 
 ## No personal data in the repo

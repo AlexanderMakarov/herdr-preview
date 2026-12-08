@@ -9,7 +9,7 @@
 //!    to context `.focused_pane_cwd` / `.workspace_cwd` or pane-current cwd.
 //! 3. Hint snapshot: tail of pane output via `herdr pane read --source recent
 //!    --lines N` (not full scrollback). `N` defaults to 200, clamped 50–1000
-//!    (`HERDR_PREVIEW_HINT_LINES`). Herdr appears to cap `--lines` around 1000.
+//!    (`hint_lines` in config.toml). Herdr appears to cap `--lines` around 1000.
 //!    Overlay still bottom-aligns and paints only the terminal height; extra
 //!    lines help tokenize paths that scrolled off the viewport but remain in
 //!    the recent tail (e.g. shell invitation one row above the status band).
@@ -185,13 +185,16 @@ fn fetch_pane_cwd(herdr_bin: &Path, pane_id: &str) -> Option<PathBuf> {
     pane_cwd(value.pointer("/result/pane")?)
 }
 
-/// How many trailing lines to pull for hint tokenization (`recent` source).
+/// How many trailing lines to pull for hint tokenization (`recent` source):
+/// `hint_lines` from the plugin's `config.toml`.
 pub fn hint_snapshot_lines() -> usize {
-    std::env::var("HERDR_PREVIEW_HINT_LINES")
-        .ok()
-        .and_then(|raw| raw.parse::<usize>().ok())
-        .unwrap_or(200)
-        .clamp(50, 1000)
+    hint_lines_from(crate::config::load_config().0.hint_lines)
+}
+
+/// Default 200 when unset, clamped to 50..=1000 (Herdr caps `--lines`
+/// around 1000).
+pub fn hint_lines_from(raw: Option<i64>) -> usize {
+    raw.unwrap_or(200).clamp(50, 1000) as usize
 }
 
 fn fetch_recent_text(
@@ -253,24 +256,14 @@ pub fn notify(title: &str, body: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::Mutex;
-
-    static ENV_LOCK: Mutex<()> = Mutex::new(());
 
     #[test]
-    fn hint_snapshot_lines_defaults_and_clamps() {
-        let _guard = ENV_LOCK.lock().unwrap_or_else(|poison| poison.into_inner());
-        let old = std::env::var_os("HERDR_PREVIEW_HINT_LINES");
-        std::env::remove_var("HERDR_PREVIEW_HINT_LINES");
-        assert_eq!(hint_snapshot_lines(), 200);
-        std::env::set_var("HERDR_PREVIEW_HINT_LINES", "9999");
-        assert_eq!(hint_snapshot_lines(), 1000);
-        std::env::set_var("HERDR_PREVIEW_HINT_LINES", "10");
-        assert_eq!(hint_snapshot_lines(), 50);
-        match old {
-            Some(value) => std::env::set_var("HERDR_PREVIEW_HINT_LINES", value),
-            None => std::env::remove_var("HERDR_PREVIEW_HINT_LINES"),
-        }
+    fn hint_lines_from_defaults_and_clamps() {
+        assert_eq!(hint_lines_from(None), 200);
+        assert_eq!(hint_lines_from(Some(300)), 300);
+        assert_eq!(hint_lines_from(Some(9999)), 1000);
+        assert_eq!(hint_lines_from(Some(10)), 50);
+        assert_eq!(hint_lines_from(Some(-5)), 50);
     }
 
     #[test]

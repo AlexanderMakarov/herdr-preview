@@ -11,7 +11,7 @@ Opening a path that appears in a Herdr pane — plans, logs, error output — ta
 3. Press a letter to open the pick:
    - **File path** → [herdr-file-viewer](https://github.com/smarzban/herdr-file-viewer) when that plugin is installed (right split rooted at the file’s repo; `q` closes it).
    - **File path, no file-viewer** → **`less`** in an overlay above the current pane ([reduced mode](#preview-file-viewer-vs-less-fallback)).
-   - **Directory path** → browse overlay listing that folder. Arrow keys / `j` `k` move; `Enter` or click opens a file (file-viewer or `less`) or enters a subfolder; `q` / Esc dismisses browse only.
+   - **Directory path** → browse overlay listing that folder. Type part of a name to jump the highlight to it (names starting with the text first, then names containing it); `↑` `↓` step through the matches, Backspace edits, Esc clears the text and a second Esc closes browse. `←` goes to the parent folder, `→` enters a folder; `Enter` or click opens a file (file-viewer or `less`) or enters a subfolder. Prefer `j` `k` `h` `l` `q`? Set `browse_keys = "vim"` ([Configuration](#configuration)).
 
 ## Install
 
@@ -43,6 +43,23 @@ description = "hint-pick file paths on screen"
 ```
 
 Reload with `herdr server reload-config`.
+
+## Configuration
+
+Optional settings live in `config.toml` inside the directory printed by `herdr plugin config-dir herdr-preview` (on Linux `~/.config/herdr/plugins/config/herdr-preview/`). Start from the commented example in the plugin folder:
+
+```sh
+cp /path/to/herdr-preview/config.example.toml "$(herdr plugin config-dir herdr-preview)/config.toml"
+```
+
+The file is read on every `prefix+/`, so edits apply on the next use — no reload needed. A missing file or key means the default.
+
+| Key | Values | Default | What it does |
+| --- | --- | --- | --- |
+| `browse_keys` | `"jump"`, `"vim"` | `"jump"` | Browse overlay keys. `jump`: type to jump to a name. `vim`: `j`/`k` move, `h` parent, `l` enter, `q` closes. Arrows, `Enter`, Esc and the mouse work in both. |
+| `hint_lines` | integer | `200` | How many trailing lines of the focused pane are scanned for paths; clamped to 50–1000. |
+
+An invalid file or an unknown `browse_keys` value falls back to the default and shows a short notice in the browse footer.
 
 ## Preview: file-viewer vs `less` fallback
 

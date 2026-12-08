@@ -1,0 +1,13 @@
+# herdr-preview settings. Copy to the directory printed by
+#   herdr plugin config-dir herdr-preview
+# as `config.toml` and uncomment what you want. Read on every `prefix+/`.
+
+# Browse overlay keys:
+#   "jump" (default) — type part of a name to move the highlight to it;
+#                      arrows move, Enter opens, Esc clears / closes.
+#   "vim"            — j/k move, h parent, l enter, q quits.
+# browse_keys = "jump"
+
+# How many trailing lines of the focused pane to scan for paths.
+# Default 200, clamped to 50..1000.
+# hint_lines = 200

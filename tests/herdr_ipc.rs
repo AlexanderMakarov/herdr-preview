@@ -26,9 +26,16 @@ where
     let _guard = ENV_LOCK.lock().unwrap_or_else(|poison| poison.into_inner());
     let old = std::env::var_os("HERDR_BIN_PATH");
     let old_ctx = std::env::var_os("HERDR_PLUGIN_CONTEXT_JSON");
+    let old_config = std::env::var_os("HERDR_PLUGIN_CONFIG_DIR");
     std::env::set_var("HERDR_BIN_PATH", herdr);
     std::env::remove_var("HERDR_PLUGIN_CONTEXT_JSON");
+    // Empty config dir: defaults, and no `plugin config-dir` call to the stub.
+    std::env::set_var("HERDR_PLUGIN_CONFIG_DIR", temp_fixture("no-config"));
     let result = f();
+    match old_config {
+        Some(value) => std::env::set_var("HERDR_PLUGIN_CONFIG_DIR", value),
+        None => std::env::remove_var("HERDR_PLUGIN_CONFIG_DIR"),
+    }
     match old_ctx {
         Some(value) => std::env::set_var("HERDR_PLUGIN_CONTEXT_JSON", value),
         None => std::env::remove_var("HERDR_PLUGIN_CONTEXT_JSON"),
@@ -147,7 +154,6 @@ exit 1
     );
 
     with_herdr_bin(&herdr, || {
-        std::env::remove_var("HERDR_PREVIEW_HINT_LINES");
         read_focused_snapshot().expect("snapshot");
     });
 
@@ -165,8 +171,11 @@ exit 1
 }
 
 #[test]
-fn read_focused_snapshot_respects_hint_lines_env() {
-    let root = temp_fixture("hint-lines-env");
+fn read_focused_snapshot_respects_hint_lines_config() {
+    let root = temp_fixture("hint-lines-config");
+    let config_dir = root.join("config");
+    fs::create_dir_all(&config_dir).unwrap();
+    fs::write(config_dir.join("config.toml"), "hint_lines = 500\n").unwrap();
     let log = root.join("invocations.log");
     let herdr = root.join("herdr");
     write_executable(
@@ -193,9 +202,8 @@ exit 1
     );
 
     with_herdr_bin(&herdr, || {
-        std::env::set_var("HERDR_PREVIEW_HINT_LINES", "500");
+        std::env::set_var("HERDR_PLUGIN_CONFIG_DIR", &config_dir);
         read_focused_snapshot().expect("snapshot");
-        std::env::remove_var("HERDR_PREVIEW_HINT_LINES");
     });
 
     let bytes = fs::read(&log).unwrap();
