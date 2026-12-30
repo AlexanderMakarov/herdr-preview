@@ -152,17 +152,33 @@ fn file_viewer_plugin_root(herdr_bin: &Path) -> io::Result<PathBuf> {
     ))
 }
 
+/// Viewer binary paths under the plugin root, newest name first. FV 2.0.0 renamed
+/// the binary to `file-viewer`; the plugin id and `HERDR_FILE_VIEWER_*` env vars
+/// still work in both major versions.
+const FILE_VIEWER_BINS: [&str; 2] = [
+    "target/release/file-viewer",
+    "target/release/herdr-file-viewer",
+];
+
 fn file_viewer_bin(herdr_bin: &Path) -> io::Result<PathBuf> {
-    let root = file_viewer_plugin_root(herdr_bin)?;
-    let bin = root.join("target/release/herdr-file-viewer");
-    if bin.is_file() {
-        Ok(bin)
-    } else {
-        Err(io::Error::new(
-            io::ErrorKind::NotFound,
-            format!("file-viewer binary missing at {}", bin.display()),
-        ))
-    }
+    file_viewer_bin_in(&file_viewer_plugin_root(herdr_bin)?)
+}
+
+fn file_viewer_bin_in(plugin_root: &Path) -> io::Result<PathBuf> {
+    FILE_VIEWER_BINS
+        .iter()
+        .map(|rel| plugin_root.join(rel))
+        .find(|bin| bin.is_file())
+        .ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::NotFound,
+                format!(
+                    "file-viewer binary missing in {} (looked for {})",
+                    plugin_root.display(),
+                    FILE_VIEWER_BINS.join(", ")
+                ),
+            )
+        })
 }
 
 /// herdr-managed config dir for herdr-file-viewer (`editor`, renderers, …).
@@ -496,7 +512,58 @@ pub fn open_browse(
 
 #[cfg(test)]
 mod tests {
-    use super::{plugin_list_line_is_file_viewer, split_open_spec};
+    use super::{file_viewer_bin_in, plugin_list_line_is_file_viewer, split_open_spec};
+    use std::fs;
+    use std::io;
+    use std::path::PathBuf;
+
+    fn plugin_root_with_bins(name: &str, bins: &[&str]) -> PathBuf {
+        let root = std::env::temp_dir().join(format!(
+            "herdr-preview-fv-bin-{}-{name}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&root);
+        let release = root.join("target/release");
+        fs::create_dir_all(&release).unwrap();
+        for bin in bins {
+            fs::write(release.join(bin), "").unwrap();
+        }
+        root
+    }
+
+    #[test]
+    fn viewer_bin_found_under_v2_name() {
+        let root = plugin_root_with_bins("v2", &["file-viewer"]);
+        assert_eq!(
+            file_viewer_bin_in(&root).unwrap(),
+            root.join("target/release/file-viewer")
+        );
+    }
+
+    #[test]
+    fn viewer_bin_found_under_v1_name() {
+        let root = plugin_root_with_bins("v1", &["herdr-file-viewer"]);
+        assert_eq!(
+            file_viewer_bin_in(&root).unwrap(),
+            root.join("target/release/herdr-file-viewer")
+        );
+    }
+
+    #[test]
+    fn viewer_bin_prefers_v2_name_when_both_exist() {
+        let root = plugin_root_with_bins("both", &["file-viewer", "herdr-file-viewer"]);
+        assert_eq!(
+            file_viewer_bin_in(&root).unwrap(),
+            root.join("target/release/file-viewer")
+        );
+    }
+
+    #[test]
+    fn viewer_bin_missing_is_not_found() {
+        let root = plugin_root_with_bins("none", &[]);
+        let err = file_viewer_bin_in(&root).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::NotFound);
+    }
 
     #[test]
     fn split_open_spec_keeps_line_and_range() {
@@ -513,6 +580,9 @@ mod tests {
         ));
         assert!(plugin_list_line_is_file_viewer(
             "  - herdr-file-viewer (herdr-file-viewer) enabled"
+        ));
+        assert!(plugin_list_line_is_file_viewer(
+            "- herdr-file-viewer (file-viewer) enabled [github:smarzban/file-viewer@v2.0.0]"
         ));
         assert!(!plugin_list_line_is_file_viewer(
             "- other-plugin (other) enabled"
