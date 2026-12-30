@@ -134,7 +134,7 @@ fn herdr_with_plugin_list(root: &Path, list_body: &str) -> PathBuf {
     );
 
     let plugin_root = root.join("fv-plugin");
-    let viewer_bin = plugin_root.join("target/release/herdr-file-viewer");
+    let viewer_bin = plugin_root.join("target/release/file-viewer");
     fs::create_dir_all(viewer_bin.parent().unwrap()).unwrap();
     write_executable(&viewer_bin, "#!/bin/bash\nexit 0\n");
     let list_json = if list_body.contains("herdr-file-viewer") {
@@ -240,7 +240,7 @@ fn url_entry(url: &str) -> HintEntry {
 #[test]
 fn fv_listed_routes_file_to_file_viewer_open_env() {
     let root = temp_fixture("fv-file");
-    let list = "2 plugins installed:\n- herdr-file-viewer (herdr-file-viewer) enabled\n- other (other) enabled\n";
+    let list = "2 plugins installed:\n- herdr-file-viewer (file-viewer) enabled [github:smarzban/file-viewer@v2.0.0]\n- other (other) enabled\n";
     let herdr = herdr_with_plugin_list(&root, list);
     let _gh = fake_gh(&root);
     let cwd = root.join("repo");
@@ -288,6 +288,8 @@ fn fv_listed_routes_file_to_file_viewer_open_env() {
     );
     let run = &invocations[1];
     assert!(run.windows(2).any(|w| w == ["pane", "run"]));
+    let viewer = root.join("fv-plugin/target/release/file-viewer");
+    assert!(run.contains(&viewer.to_string_lossy().into_owned()));
     assert!(!invocations
         .iter()
         .any(|args| args.contains(&"less".to_string())));

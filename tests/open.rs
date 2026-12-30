@@ -301,7 +301,7 @@ fn open_file_viewer_with_origin_splits_origin_rooted_at_its_tree() {
     let log = stub_log_path(&root);
     let herdr = root.join("herdr");
     let plugin_root = root.join("fv-plugin");
-    let viewer_bin = plugin_root.join("target/release/herdr-file-viewer");
+    let viewer_bin = plugin_root.join("target/release/file-viewer");
     fs::create_dir_all(viewer_bin.parent().unwrap()).unwrap();
     write_executable(&viewer_bin, "#!/bin/bash\nexit 0\n");
 

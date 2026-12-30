@@ -18,7 +18,7 @@ Never copy real names, usernames, home paths (`/home/<user>`), mount points or f
 
 ## Useful local references (on the author’s machine)
 
-- Installed file-viewer plugin tree: `~/.config/herdr/plugins/github/herdr-file-viewer-*` (esp. `docs/usage.md` OPEN / `HERDR_FILE_VIEWER_OPEN`, `docs/summoning.md`, `docs/keys.md`).
+- Installed file-viewer plugin tree: `plugin_root` of `herdr-file-viewer` in `herdr plugin list --json` (esp. `docs/usage.md` OPEN / `HERDR_FILE_VIEWER_OPEN`, `docs/summoning.md`, `docs/keys.md`).
 - Prior quicklook fork lessons: `~/code/herdr-quicklook` (spaced paths, lesskey, link_handlers — do not reintroduce PR hijack).
 - Brainstorm chat transcript (Cursor): agent id folder `91f5a3fc-93e2-44e4-8f18-f5f25fbc7429`.
 
